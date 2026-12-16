@@ -2,7 +2,7 @@
 const https = require('https');
 
 const ACCESS_TOKEN = 'EAAa2BawcX1QBTaayDrdR2WEuVd3FkqvKCh2OK2dEFB8XqRP7OyCaeBswE6sKKFdQScvPJZCiA4TILP9deKRBuekeCkTR5zEpXTBrySbeiICULlILEdiI0RcRHZCaFAJZASof0OrwdpQD5zVeTN64ex7s1dpwtoZCOVgPWBHzfpJKnMQrQgqh8BxMcyJwRdPUsbhpDnKewHNNvLyE9wxw6qnNSiVRdfYnMZAuoWNU4N5YT8gdyJ4ZAHSpq7cZB8R0v99LAijsoomaspPQiBhdcUWZBsk2';
-const PHONE_NUMBER_ID = '1554317997758109';
+const PHONE_NUMBER_ID = '1556274854225678';
 
 async function sendWhatsAppMessage(to, text) {
     return new Promise((resolve) => {
