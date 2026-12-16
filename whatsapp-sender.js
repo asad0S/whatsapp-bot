@@ -1,7 +1,7 @@
 // whatsapp-sender.js
 const https = require('https');
 
-const ACCESS_TOKEN = 'EAAa2BawcX1QBTV70LZBIjcJnRCxltKTGLFoofKegnsyu2ZCidfnHLAZB5pgUhc3yZCQ1ZAFjZCX2kbqFp0T50h41jFEuieuycsBo9ZC4o0TJZCECmpJOF0ZCLnllTyvyuJVtmzm7yF3cuvnYNZATKe3EziwsR2ROkQ6MZAE7jxZAPgApWIhxcyU1cQvFc2uZCLflZCswSGdwZDZD';
+const ACCESS_TOKEN = 'EAAa2BawcX1QBTXlnwXyESmD409Ui6OIspIn0QlhXr8FzUR1aGC7ZAMrfkZBg3CWkELRPZAU3teZA9Ak7uia8AnNPNOdKGebZCwIndRleZCWxaeqk3w5XOw0Pe8MWo7l5DoBipqoNGmzAV5zXEdaZBMBPk4UQdcT7ru0EfcEoB2bZAUO4xvlYQkZCZAFBaIZCiIwf445FQZDZD';
 const PHONE_NUMBER_ID = '1556274854225678';
 
 async function sendWhatsAppMessage(to, text) {
