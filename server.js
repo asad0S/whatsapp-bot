@@ -25,8 +25,8 @@ app.get("/webhook", (req, res) => {
 });
 
 app.post("/webhook", async (req, res) => {
+  console.log("WhatsApp webhook POST received!");
   res.sendStatus(200);
-
   try {
     const messages =
       req.body.entry?.[0]?.changes?.[0]?.value?.messages || [];
