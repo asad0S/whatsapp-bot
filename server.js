@@ -35,12 +35,6 @@ app.post('/webhook', (req, res) => {
             const text = message.text ? message.text.body : '';
 
             console.log('📩 پیام دریافتی از', from, ':', text);
-
-            // پاسخ ساده به سلام
-            if (text.toLowerCase().includes('سلام')) {
-                console.log('👋 جواب سلام فرستاده می‌شود به', from);
-                // اینجا می‌توانی پاسخ خودکار بدهی (اختیاری)
-            }
         }
         res.sendStatus(200);
     } else {
