@@ -3,6 +3,13 @@ const express = require('express');
 const app = express();
 app.use(express.json());
 
+// ===== CORS =====
+app.use((req, res, next) => {
+    res.header('Access-Control-Allow-Origin', '*');
+    res.header('Access-Control-Allow-Headers', 'Content-Type');
+    next();
+});
+
 const { startListening } = require('./firebase-listener');
 const { sendWhatsAppMessage } = require('./whatsapp-sender');
 
@@ -45,7 +52,6 @@ app.post('/webhook', async (req, res) => {
                     const text = message.text ? message.text.body : '(غیرمتنی)';
                     console.log('📩 پیام دریافتی از', from, ':', text);
 
-                    // پاسخ خودکار به هر پیام دریافتی
                     const result = await sendWhatsAppMessage(from, AUTO_REPLY_TEXT);
                     console.log('🤖 پاسخ خودکار به', from, ':', result.success ? '✅' : '❌', result.error || '');
                 }
