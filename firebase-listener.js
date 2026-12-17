@@ -21,15 +21,13 @@ let previousCustomers = null;
 function startListening() {
     initFirebase();
     const db = admin.database();
-    const customersRef = db.ref('visa_customers');
 
+    // ۱. Listener تغییرات مشتریان (وضعیت + flag)
+    const customersRef = db.ref('visa_customers');
     customersRef.on('value', async (snapshot) => {
         const data = snapshot.val() || {};
         const currentCustomers = {};
-
-        Object.keys(data).forEach(key => {
-            currentCustomers[key] = data[key];
-        });
+        Object.keys(data).forEach(key => { currentCustomers[key] = data[key]; });
 
         if (previousCustomers === null) {
             previousCustomers = currentCustomers;
@@ -40,66 +38,78 @@ function startListening() {
         for (const key of Object.keys(currentCustomers)) {
             const newCust = currentCustomers[key];
             const oldCust = previousCustomers[key];
+            if (!oldCust) { console.log('🆕 مشتری جدید:', newCust.firstName, newCust.lastName); continue; }
 
-            if (!oldCust) {
-                console.log('🆕 مشتری جدید اضافه شد:', newCust.firstName, newCust.lastName);
-                continue;
-            }
-
+            // تغییر وضعیت
             if (newCust.status !== oldCust.status) {
                 console.log(`🔄 تغییر وضعیت: ${newCust.firstName} ${newCust.lastName} → ${newCust.status}`);
                 await handleStatusChange(key, newCust, oldCust);
             }
-        }
 
+            // تغییر flagها (فقط وقتی تیک زده می‌شود)
+            for (const flagKey of ['hasCard', 'hasProblem', 'cardCanceled']) {
+                if (newCust[flagKey] === true && oldCust[flagKey] !== true) {
+                    console.log(`🚩 تیک فعال شد: ${flagKey} برای ${newCust.firstName} ${newCust.lastName}`);
+                    await handleFlagChange(key, newCust, flagKey);
+                }
+            }
+        }
         previousCustomers = currentCustomers;
     });
 
-    console.log('👂 Listening to visa_customers...');
+    // ۲. Listener صف ارسال گروهی
+    const broadcastRef = db.ref('visa_broadcast_queue');
+    broadcastRef.on('child_added', async (snapshot) => {
+        const item = snapshot.val();
+        if (!item || item.status !== 'pending') return;
+        console.log('📢 پیام گروهی جدید در صف:', item.commissionName, '→', item.whatsappNumber);
+        const result = await sendWhatsAppMessage(item.whatsappNumber, item.message);
+        await snapshot.ref.update({
+            status: result.success ? 'sent' : 'failed',
+            sentAt: Date.now(),
+            error: result.error || null
+        });
+        // ذخیره لاگ
+        await db.ref('visa_notifications').push({
+            type: 'broadcast',
+            commissionId: item.commissionId,
+            commissionName: item.commissionName,
+            whatsappNumber: item.whatsappNumber,
+            message: item.message,
+            sent: result.success,
+            error: result.error || null,
+            sentAt: Date.now()
+        });
+        console.log('📨 نتیجه ارسال گروهی:', result.success ? '✅' : '❌', result.error || '');
+    });
+
+    console.log('👂 Listening to visa_customers & visa_broadcast_queue...');
 }
 
+// ===== تغییر وضعیت =====
 async function handleStatusChange(customerKey, newCust, oldCust) {
     try {
         const db = admin.database();
+        if (!newCust.relatedId) { console.log('⚠️ مشتری relatedId ندارد'); return; }
+        const commSnap = await db.ref(`visa_commissions/${newCust.relatedId}`).once('value');
+        const commission = commSnap.val();
+        if (!commission) { console.log('⚠️ کمیشن کار پیدا نشد'); return; }
+        if (!commission.whatsappNumber || commission.whatsappNumber.trim() === '') { console.log('⚠️ شماره واتساپ ندارد'); return; }
 
-        if (!newCust.relatedId) {
-            console.log('⚠️ مشتری relatedId ندارد → پیام نفرستاد');
-            return;
-        }
-
-        const commSnapshot = await db.ref(`visa_commissions/${newCust.relatedId}`).once('value');
-        const commission = commSnapshot.val();
-
-        if (!commission) {
-            console.log('⚠️ کمیشن کار پیدا نشد:', newCust.relatedId);
-            return;
-        }
-
-        if (!commission.whatsappNumber || commission.whatsappNumber.trim() === '') {
-            console.log('⚠️ کمیشن کار شماره واتساپ ندارد:', commission.name);
-            return;
-        }
-
-        const settingsSnapshot = await db.ref('visa_status_settings').once('value');
-        const allSettings = settingsSnapshot.val() || {};
+        const settingsSnap = await db.ref('visa_status_settings').once('value');
+        const allSettings = settingsSnap.val() || {};
         const statusName = newCust.status || 'ثبت اولیه';
-        const statusCfg = allSettings[statusName];
+        const cfg = allSettings[statusName];
 
-        if (statusCfg && statusCfg.enabled === false) {
-            console.log(`⏸️ ارسال پیام برای وضعیت «${statusName}» غیرفعال است → پیام نفرستاد`);
-            return;
-        }
+        if (cfg && cfg.enabled === false) { console.log('⏸️ غیرفعال برای وضعیت', statusName); return; }
 
         let messageText;
-        if (statusCfg && statusCfg.message && statusCfg.message.trim() !== '') {
-            messageText = buildMessageFromTemplate(statusCfg.message, newCust, commission);
-        } else {
-            messageText = buildDefaultMessage(newCust, commission);
-        }
+        if (cfg && cfg.message && cfg.message.trim() !== '') messageText = buildMessageFromTemplate(cfg.message, newCust, commission);
+        else messageText = buildDefaultStatusMessage(newCust, commission);
 
         const result = await sendWhatsAppMessage(commission.whatsappNumber, messageText);
-
         await db.ref('visa_notifications').push({
+            type: 'status',
             customerId: customerKey,
             customerName: `${newCust.firstName || ''} ${newCust.lastName || ''}`.trim(),
             trackingCode: newCust.trackingCode2 || '',
@@ -113,21 +123,56 @@ async function handleStatusChange(customerKey, newCust, oldCust) {
             error: result.error || null,
             sentAt: Date.now()
         });
-
-        console.log('📨 پیام ارسال شد:', result.success ? '✅' : '❌', result.error || '');
-
-    } catch (error) {
-        console.error('❌ خطا در handleStatusChange:', error);
-    }
+        console.log('📨 پیام وضعیت:', result.success ? '✅' : '❌', result.error || '');
+    } catch (e) { console.error('❌ خطا در handleStatusChange:', e); }
 }
 
+// ===== تغییر flag (کارت کارگری / مشکل / کنسل) =====
+async function handleFlagChange(customerKey, cust, flagKey) {
+    try {
+        const db = admin.database();
+        if (!cust.relatedId) { console.log('⚠️ مشتری relatedId ندارد'); return; }
+        const commSnap = await db.ref(`visa_commissions/${cust.relatedId}`).once('value');
+        const commission = commSnap.val();
+        if (!commission) { console.log('⚠️ کمیشن کار پیدا نشد'); return; }
+        if (!commission.whatsappNumber || commission.whatsappNumber.trim() === '') { console.log('⚠️ شماره واتساپ ندارد'); return; }
+
+        const flagSnap = await db.ref('visa_flag_settings').once('value');
+        const flagSettings = flagSnap.val() || {};
+        const cfg = flagSettings[flagKey];
+
+        if (cfg && cfg.enabled === false) { console.log('⏸️ غیرفعال برای flag', flagKey); return; }
+
+        let messageText;
+        if (cfg && cfg.message && cfg.message.trim() !== '') messageText = buildMessageFromTemplate(cfg.message, cust, commission);
+        else messageText = buildDefaultFlagMessage(cust, commission, flagKey);
+
+        const result = await sendWhatsAppMessage(commission.whatsappNumber, messageText);
+        await db.ref('visa_notifications').push({
+            type: 'flag',
+            flagKey: flagKey,
+            customerId: customerKey,
+            customerName: `${cust.firstName || ''} ${cust.lastName || ''}`.trim(),
+            trackingCode: cust.trackingCode2 || '',
+            commissionId: cust.relatedId,
+            commissionName: commission.name || '',
+            whatsappNumber: commission.whatsappNumber,
+            message: messageText,
+            sent: result.success,
+            error: result.error || null,
+            sentAt: Date.now()
+        });
+        console.log('📨 پیام flag:', result.success ? '✅' : '❌', result.error || '');
+    } catch (e) { console.error('❌ خطا در handleFlagChange:', e); }
+}
+
+// ===== جایگزینی متغیرها =====
 function buildMessageFromTemplate(template, cust, commission) {
     const customerName = `${cust.firstName || ''} ${cust.lastName || ''}`.trim() || 'نامشخص';
     const trackingCode = cust.trackingCode2 || '-';
     const newStatus = cust.status || '-';
     const date = cust.date || '-';
     const commissionName = commission.name || 'عزیز';
-
     return template
         .replace(/\{نام_کمیشن_کار\}/g, commissionName)
         .replace(/\{نام_مشتری\}/g, customerName)
@@ -136,9 +181,20 @@ function buildMessageFromTemplate(template, cust, commission) {
         .replace(/\{تاریخ\}/g, date);
 }
 
-function buildDefaultMessage(cust, commission) {
+function buildDefaultStatusMessage(cust, commission) {
     const customerName = `${cust.firstName || ''} ${cust.lastName || ''}`.trim() || 'نامشخص';
     return `سلام ${commission.name || 'عزیز'}،\n${customerName} مربوط نفر شما جدیدا ${cust.status || '-'} شده است\n\nبا احترام\nربات شرکت سیاحتی همگام`;
+}
+
+function buildDefaultFlagMessage(cust, commission, flagKey) {
+    const customerName = `${cust.firstName || ''} ${cust.lastName || ''}`.trim() || 'نامشخص';
+    const flagLabels = {
+        hasCard: 'کارت کارگری دارد',
+        hasProblem: 'مشکل دیگه دارد',
+        cardCanceled: 'کارت کاری کنسل شد'
+    };
+    const label = flagLabels[flagKey] || flagKey;
+    return `سلام ${commission.name || 'عزیز'}،\nمشتری ${customerName} وضعیت «${label}» برایش ثبت شد.\n\nبا احترام\nربات شرکت سیاحتی همگام`;
 }
 
 module.exports = { startListening };
