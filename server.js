@@ -4,9 +4,16 @@ const app = express();
 app.use(express.json());
 
 const { startListening } = require('./firebase-listener');
+const { sendWhatsAppMessage } = require('./whatsapp-sender');
 
 const PORT = process.env.PORT || 3000;
 const VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN || 'my_verify_token';
+
+const AUTO_REPLY_TEXT = `کاربر گرامی،
+
+خواهشمند است هیچ پیامی به این گفتگو ارسال نفرمایید؛ زیرا این یک ربات می‌باشد و قادر به پاسخگویی به پرسش‌های شما نیست. در صورت نیاز به برقراری ارتباط، لطفاً با همکاران شرکت تماس حاصل فرمایید.
+
+با احترام`;
 
 app.get('/webhook', (req, res) => {
     const mode = req.query['hub.mode'];
@@ -22,15 +29,29 @@ app.get('/webhook', (req, res) => {
     }
 });
 
-app.post('/webhook', (req, res) => {
+app.post('/webhook', async (req, res) => {
     const body = req.body;
 
     if (body.object === 'whatsapp_business_account') {
-        if (body.entry && body.entry[0].changes && body.entry[0].changes[0].value.messages) {
-            const message = body.entry[0].changes[0].value.messages[0];
-            const from = message.from;
-            const text = message.text ? message.text.body : '';
-            console.log('📩 پیام دریافتی از', from, ':', text);
+        try {
+            const entry = body.entry && body.entry[0];
+            const change = entry && entry.changes && entry.changes[0];
+            const value = change && change.value;
+            const messages = value && value.messages;
+
+            if (messages && messages.length > 0) {
+                for (const message of messages) {
+                    const from = message.from;
+                    const text = message.text ? message.text.body : '(غیرمتنی)';
+                    console.log('📩 پیام دریافتی از', from, ':', text);
+
+                    // پاسخ خودکار به هر پیام دریافتی
+                    const result = await sendWhatsAppMessage(from, AUTO_REPLY_TEXT);
+                    console.log('🤖 پاسخ خودکار به', from, ':', result.success ? '✅' : '❌', result.error || '');
+                }
+            }
+        } catch (error) {
+            console.error('❌ خطا در پردازش webhook:', error);
         }
         res.sendStatus(200);
     } else {
@@ -52,7 +73,6 @@ app.post('/test-send', async (req, res) => {
         if (!to || !text) {
             return res.status(400).json({ error: 'to و text الزامی هستند' });
         }
-        const { sendWhatsAppMessage } = require('./whatsapp-sender');
         const result = await sendWhatsAppMessage(to, text);
         res.json(result);
     } catch (error) {
