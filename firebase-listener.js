@@ -162,6 +162,7 @@ async function handleFlagChange(customerKey, cust, flagKey) {
 function buildMessageFromTemplate(template, cust, commission) {
     const customerName = `${cust.firstName || ''} ${cust.lastName || ''}`.trim() || 'نامشخص';
     const trackingCode = cust.trackingCode2 || '-';
+    const specialCode = cust.specialCode || '-';
     const newStatus = cust.status || '-';
     const date = cust.date || '-';
     const commissionName = commission.name || 'عزیز';
@@ -169,6 +170,7 @@ function buildMessageFromTemplate(template, cust, commission) {
         .replace(/\{نام_کمیشن_کار\}/g, commissionName)
         .replace(/\{نام_مشتری\}/g, customerName)
         .replace(/\{کد_رهگیری\}/g, trackingCode)
+        .replace(/\{کد_اختصاصی\}/g, specialCode)
         .replace(/\{وضعیت_جدید\}/g, newStatus)
         .replace(/\{تاریخ\}/g, date);
 }
