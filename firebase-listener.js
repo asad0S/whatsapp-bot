@@ -80,19 +80,16 @@ async function handleStatusChange(customerKey, newCust, oldCust) {
             return;
         }
 
-        // خواندن تنظیمات وضعیت
         const settingsSnapshot = await db.ref('visa_status_settings').once('value');
         const allSettings = settingsSnapshot.val() || {};
         const statusName = newCust.status || 'ثبت اولیه';
         const statusCfg = allSettings[statusName];
 
-        // بررسی فعال بودن
         if (statusCfg && statusCfg.enabled === false) {
             console.log(`⏸️ ارسال پیام برای وضعیت «${statusName}» غیرفعال است → پیام نفرستاد`);
             return;
         }
 
-        // ساخت پیام
         let messageText;
         if (statusCfg && statusCfg.message && statusCfg.message.trim() !== '') {
             messageText = buildMessageFromTemplate(statusCfg.message, newCust, commission);
@@ -100,10 +97,8 @@ async function handleStatusChange(customerKey, newCust, oldCust) {
             messageText = buildDefaultMessage(newCust, commission);
         }
 
-        // ارسال
         const result = await sendWhatsAppMessage(commission.whatsappNumber, messageText);
 
-        // ذخیره لاگ
         await db.ref('visa_notifications').push({
             customerId: customerKey,
             customerName: `${newCust.firstName || ''} ${newCust.lastName || ''}`.trim(),
