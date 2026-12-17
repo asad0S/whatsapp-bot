@@ -22,7 +22,6 @@ function startListening() {
     initFirebase();
     const db = admin.database();
 
-    // ۱. Listener تغییرات مشتریان (وضعیت + flag)
     const customersRef = db.ref('visa_customers');
     customersRef.on('value', async (snapshot) => {
         const data = snapshot.val() || {};
@@ -40,13 +39,11 @@ function startListening() {
             const oldCust = previousCustomers[key];
             if (!oldCust) { console.log('🆕 مشتری جدید:', newCust.firstName, newCust.lastName); continue; }
 
-            // تغییر وضعیت
             if (newCust.status !== oldCust.status) {
                 console.log(`🔄 تغییر وضعیت: ${newCust.firstName} ${newCust.lastName} → ${newCust.status}`);
                 await handleStatusChange(key, newCust, oldCust);
             }
 
-            // تغییر flagها (فقط وقتی تیک زده می‌شود)
             for (const flagKey of ['hasCard', 'hasProblem', 'cardCanceled']) {
                 if (newCust[flagKey] === true && oldCust[flagKey] !== true) {
                     console.log(`🚩 تیک فعال شد: ${flagKey} برای ${newCust.firstName} ${newCust.lastName}`);
@@ -57,19 +54,17 @@ function startListening() {
         previousCustomers = currentCustomers;
     });
 
-    // ۲. Listener صف ارسال گروهی
     const broadcastRef = db.ref('visa_broadcast_queue');
     broadcastRef.on('child_added', async (snapshot) => {
         const item = snapshot.val();
         if (!item || item.status !== 'pending') return;
-        console.log('📢 پیام گروهی جدید در صف:', item.commissionName, '→', item.whatsappNumber);
+        console.log('📢 پیام گروهی جدید:', item.commissionName, '→', item.whatsappNumber);
         const result = await sendWhatsAppMessage(item.whatsappNumber, item.message);
         await snapshot.ref.update({
             status: result.success ? 'sent' : 'failed',
             sentAt: Date.now(),
             error: result.error || null
         });
-        // ذخیره لاگ
         await db.ref('visa_notifications').push({
             type: 'broadcast',
             commissionId: item.commissionId,
@@ -86,7 +81,6 @@ function startListening() {
     console.log('👂 Listening to visa_customers & visa_broadcast_queue...');
 }
 
-// ===== تغییر وضعیت =====
 async function handleStatusChange(customerKey, newCust, oldCust) {
     try {
         const db = admin.database();
@@ -127,7 +121,6 @@ async function handleStatusChange(customerKey, newCust, oldCust) {
     } catch (e) { console.error('❌ خطا در handleStatusChange:', e); }
 }
 
-// ===== تغییر flag (کارت کارگری / مشکل / کنسل) =====
 async function handleFlagChange(customerKey, cust, flagKey) {
     try {
         const db = admin.database();
@@ -166,7 +159,6 @@ async function handleFlagChange(customerKey, cust, flagKey) {
     } catch (e) { console.error('❌ خطا در handleFlagChange:', e); }
 }
 
-// ===== جایگزینی متغیرها =====
 function buildMessageFromTemplate(template, cust, commission) {
     const customerName = `${cust.firstName || ''} ${cust.lastName || ''}`.trim() || 'نامشخص';
     const trackingCode = cust.trackingCode2 || '-';
