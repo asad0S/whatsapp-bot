@@ -2,7 +2,6 @@
 const admin = require('firebase-admin');
 const { sendWhatsAppMessage } = require('./whatsapp-sender');
 
-// ===== اتصال به Firebase =====
 function initFirebase() {
     try {
         const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
@@ -17,10 +16,8 @@ function initFirebase() {
     }
 }
 
-// ===== نگهداری snapshot قبلی =====
 let previousCustomers = null;
 
-// ===== Listen به تغییرات مشتریان =====
 function startListening() {
     initFirebase();
     const db = admin.database();
@@ -30,53 +27,46 @@ function startListening() {
         const data = snapshot.val() || {};
         const currentCustomers = {};
 
-        // ساخت آبجکت از داده‌ها
         Object.keys(data).forEach(key => {
             currentCustomers[key] = data[key];
         });
 
-        // اولین بار → فقط ذخیره کن، پیام نفرست
         if (previousCustomers === null) {
             previousCustomers = currentCustomers;
             console.log('📦 اولین snapshot ذخیره شد. تعداد مشتریان:', Object.keys(currentCustomers).length);
             return;
         }
 
-        // مقایسه با snapshot قبلی → پیدا کردن تغییر وضعیت
         for (const key of Object.keys(currentCustomers)) {
             const newCust = currentCustomers[key];
             const oldCust = previousCustomers[key];
 
-            // مشتری جدید → پیام نفرست (فقط اگر وضعیت از قبل داشت)
             if (!oldCust) {
                 console.log('🆕 مشتری جدید اضافه شد:', newCust.firstName, newCust.lastName);
                 continue;
             }
 
-            // تغییر وضعیت؟
             if (newCust.status !== oldCust.status) {
                 console.log(`🔄 تغییر وضعیت: ${newCust.firstName} ${newCust.lastName} → ${newCust.status}`);
                 await handleStatusChange(key, newCust, oldCust);
             }
         }
 
-        // به‌روزرسانی snapshot قبلی
         previousCustomers = currentCustomers;
     });
 
     console.log('👂 Listening to visa_customers...');
 }
 
-// ===== منطق ارسال پیام =====
 async function handleStatusChange(customerKey, newCust, oldCust) {
     try {
-        // 1. پیدا کردن کمیشن کار مربوطه
+        const db = admin.database();
+
         if (!newCust.relatedId) {
             console.log('⚠️ مشتری relatedId ندارد → پیام نفرستاد');
             return;
         }
 
-        const db = admin.database();
         const commSnapshot = await db.ref(`visa_commissions/${newCust.relatedId}`).once('value');
         const commission = commSnapshot.val();
 
@@ -90,19 +80,36 @@ async function handleStatusChange(customerKey, newCust, oldCust) {
             return;
         }
 
-        // 2. ساخت متن پیام
-        const messageText = buildMessage(newCust, commission);
+        // خواندن تنظیمات وضعیت
+        const settingsSnapshot = await db.ref('visa_status_settings').once('value');
+        const allSettings = settingsSnapshot.val() || {};
+        const statusName = newCust.status || 'ثبت اولیه';
+        const statusCfg = allSettings[statusName];
 
-        // 3. ارسال پیام
+        // بررسی فعال بودن
+        if (statusCfg && statusCfg.enabled === false) {
+            console.log(`⏸️ ارسال پیام برای وضعیت «${statusName}» غیرفعال است → پیام نفرستاد`);
+            return;
+        }
+
+        // ساخت پیام
+        let messageText;
+        if (statusCfg && statusCfg.message && statusCfg.message.trim() !== '') {
+            messageText = buildMessageFromTemplate(statusCfg.message, newCust, commission);
+        } else {
+            messageText = buildDefaultMessage(newCust, commission);
+        }
+
+        // ارسال
         const result = await sendWhatsAppMessage(commission.whatsappNumber, messageText);
 
-        // 4. ذخیره لاگ در visa_notifications
+        // ذخیره لاگ
         await db.ref('visa_notifications').push({
             customerId: customerKey,
             customerName: `${newCust.firstName || ''} ${newCust.lastName || ''}`.trim(),
             trackingCode: newCust.trackingCode2 || '',
             oldStatus: oldCust.status || '',
-            newStatus: newCust.status || '',
+            newStatus: statusName,
             commissionId: newCust.relatedId,
             commissionName: commission.name || '',
             whatsappNumber: commission.whatsappNumber,
@@ -119,18 +126,24 @@ async function handleStatusChange(customerKey, newCust, oldCust) {
     }
 }
 
-// ===== ساخت متن پیام =====
-function buildMessage(cust, commission) {
-    const name = `${cust.firstName || ''} ${cust.lastName || ''}`.trim() || 'نامشخص';
-    const code = cust.trackingCode2 || '-';
-    const status = cust.status || '-';
+function buildMessageFromTemplate(template, cust, commission) {
+    const customerName = `${cust.firstName || ''} ${cust.lastName || ''}`.trim() || 'نامشخص';
+    const trackingCode = cust.trackingCode2 || '-';
+    const newStatus = cust.status || '-';
     const date = cust.date || '-';
+    const commissionName = commission.name || 'عزیز';
 
-    return `سلام ${commission.name || 'عزیز'}،
+    return template
+        .replace(/\{نام_کمیشن_کار\}/g, commissionName)
+        .replace(/\{نام_مشتری\}/g, customerName)
+        .replace(/\{کد_رهگیری\}/g, trackingCode)
+        .replace(/\{وضعیت_جدید\}/g, newStatus)
+        .replace(/\{تاریخ\}/g, date);
+}
 
-مشتری «${name}» با کد رهگیری ${code} به وضعیت «${status}» تغییر کرد.
-
-تاریخ: ${date}`;
+function buildDefaultMessage(cust, commission) {
+    const customerName = `${cust.firstName || ''} ${cust.lastName || ''}`.trim() || 'نامشخص';
+    return `سلام ${commission.name || 'عزیز'}،\n${customerName} مربوط نفر شما جدیدا ${cust.status || '-'} شده است\n\nبا احترام\nربات شرکت سیاحتی همگام`;
 }
 
 module.exports = { startListening };
