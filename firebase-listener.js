@@ -1,6 +1,7 @@
 // firebase-listener.js
 const admin = require('firebase-admin');
 const { sendWhatsAppMessage } = require('./whatsapp-sender');
+const { sendFCMPush, initFCM } = require('./fcm-sender');
 
 function initFirebase() {
     try {
@@ -20,6 +21,7 @@ let previousCustomers = null;
 
 function startListening() {
     initFirebase();
+    initFCM();
     const db = admin.database();
 
     const customersRef = db.ref('visa_customers');
@@ -58,7 +60,7 @@ function startListening() {
     broadcastRef.on('child_added', async (snapshot) => {
         const item = snapshot.val();
         if (!item || item.status !== 'pending') return;
-        console.log('📢 پیام گروهی جدید:', item.commissionName, '→', item.whatsappNumber);
+        console.log('📢 پیام گروهی جدید:', item.commissionName);
         const result = await sendWhatsAppMessage(item.whatsappNumber, item.message);
         await snapshot.ref.update({
             status: result.success ? 'sent' : 'failed',
@@ -76,6 +78,18 @@ function startListening() {
             sentAt: Date.now()
         });
         console.log('📨 نتیجه ارسال گروهی:', result.success ? '✅' : '❌', result.error || '');
+
+        // ارسال FCM Push
+        try {
+            const commSnap = await db.ref(`visa_commissions/${item.commissionId}`).once('value');
+            const comm = commSnap.val();
+            if (comm && comm.fcmToken) {
+                const fcmResult = await sendFCMPush(comm.fcmToken, '📢 خبر جدید', item.message, { type: 'broadcast' });
+                console.log('📱 FCM push for broadcast:', fcmResult.success ? '✅' : '❌', fcmResult.error || '');
+            } else {
+                console.log('⚠️ FCM token برای کمیشن کار موجود نیست');
+            }
+        } catch(e) { console.error('FCM error:', e); }
     });
 
     console.log('👂 Listening to visa_customers & visa_broadcast_queue...');
@@ -88,7 +102,6 @@ async function handleStatusChange(customerKey, newCust, oldCust) {
         const commSnap = await db.ref(`visa_commissions/${newCust.relatedId}`).once('value');
         const commission = commSnap.val();
         if (!commission) { console.log('⚠️ کمیشن کار پیدا نشد'); return; }
-        if (!commission.whatsappNumber || commission.whatsappNumber.trim() === '') { console.log('⚠️ شماره واتساپ ندارد'); return; }
 
         const settingsSnap = await db.ref('visa_status_settings').once('value');
         const allSettings = settingsSnap.val() || {};
@@ -118,6 +131,17 @@ async function handleStatusChange(customerKey, newCust, oldCust) {
             sentAt: Date.now()
         });
         console.log('📨 پیام وضعیت:', result.success ? '✅' : '❌', result.error || '');
+
+        // ارسال FCM Push
+        try {
+            if (commission.fcmToken) {
+                const title = '🔄 تغییر وضعیت';
+                const fcmResult = await sendFCMPush(commission.fcmToken, title, messageText, { type: 'status' });
+                console.log('📱 FCM push for status:', fcmResult.success ? '✅' : '❌', fcmResult.error || '');
+            } else {
+                console.log('⚠️ FCM token برای کمیشن کار موجود نیست');
+            }
+        } catch(e) { console.error('FCM error:', e); }
     } catch (e) { console.error('❌ خطا در handleStatusChange:', e); }
 }
 
@@ -128,7 +152,6 @@ async function handleFlagChange(customerKey, cust, flagKey) {
         const commSnap = await db.ref(`visa_commissions/${cust.relatedId}`).once('value');
         const commission = commSnap.val();
         if (!commission) { console.log('⚠️ کمیشن کار پیدا نشد'); return; }
-        if (!commission.whatsappNumber || commission.whatsappNumber.trim() === '') { console.log('⚠️ شماره واتساپ ندارد'); return; }
 
         const flagSnap = await db.ref('visa_flag_settings').once('value');
         const flagSettings = flagSnap.val() || {};
@@ -156,6 +179,17 @@ async function handleFlagChange(customerKey, cust, flagKey) {
             sentAt: Date.now()
         });
         console.log('📨 پیام flag:', result.success ? '✅' : '❌', result.error || '');
+
+        // ارسال FCM Push
+        try {
+            if (commission.fcmToken) {
+                const title = '🚩 اعلان کارت کارگری';
+                const fcmResult = await sendFCMPush(commission.fcmToken, title, messageText, { type: 'flag' });
+                console.log('📱 FCM push for flag:', fcmResult.success ? '✅' : '❌', fcmResult.error || '');
+            } else {
+                console.log('⚠️ FCM token برای کمیشن کار موجود نیست');
+            }
+        } catch(e) { console.error('FCM error:', e); }
     } catch (e) { console.error('❌ خطا در handleFlagChange:', e); }
 }
 
