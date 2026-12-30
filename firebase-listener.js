@@ -36,10 +36,16 @@ function startListening() {
             return;
         }
 
+        // لاگ دیباگ
+        console.log('📊 تغییر در visa_customers | کل:', Object.keys(currentCustomers).length, '| قبلی:', Object.keys(previousCustomers).length);
+
         for (const key of Object.keys(currentCustomers)) {
             const newCust = currentCustomers[key];
             const oldCust = previousCustomers[key];
-            if (!oldCust) { console.log('🆕 مشتری جدید:', newCust.firstName, newCust.lastName); continue; }
+            if (!oldCust) {
+                console.log('🆕 مشتری جدید:', newCust.firstName, newCust.lastName);
+                continue;
+            }
 
             if (newCust.status !== oldCust.status) {
                 console.log(`🔄 تغییر وضعیت: ${newCust.firstName} ${newCust.lastName} → ${newCust.status}`);
@@ -101,7 +107,7 @@ async function handleStatusChange(customerKey, newCust, oldCust) {
         if (!newCust.relatedId) { console.log('⚠️ مشتری relatedId ندارد'); return; }
         const commSnap = await db.ref(`visa_commissions/${newCust.relatedId}`).once('value');
         const commission = commSnap.val();
-        if (!commission) { console.log('⚠️ کمیشن کار پیدا نشد'); return; }
+        if (!commission) { console.log('⚠️ کمیشن کار پیدا نشد:', newCust.relatedId); return; }
 
         const settingsSnap = await db.ref('visa_status_settings').once('value');
         const allSettings = settingsSnap.val() || {};
@@ -114,7 +120,10 @@ async function handleStatusChange(customerKey, newCust, oldCust) {
         if (cfg && cfg.message && cfg.message.trim() !== '') messageText = buildMessageFromTemplate(cfg.message, newCust, commission);
         else messageText = buildDefaultStatusMessage(newCust, commission);
 
+        // ارسال WhatsApp (اختیاری — چون منصرف شدی، ولی کد هست)
         const result = await sendWhatsAppMessage(commission.whatsappNumber, messageText);
+
+        // ذخیره در visa_notifications
         await db.ref('visa_notifications').push({
             type: 'status',
             customerId: customerKey,
@@ -151,7 +160,7 @@ async function handleFlagChange(customerKey, cust, flagKey) {
         if (!cust.relatedId) { console.log('⚠️ مشتری relatedId ندارد'); return; }
         const commSnap = await db.ref(`visa_commissions/${cust.relatedId}`).once('value');
         const commission = commSnap.val();
-        if (!commission) { console.log('⚠️ کمیشن کار پیدا نشد'); return; }
+        if (!commission) { console.log('⚠️ کمیشن کار پیدا نشد:', cust.relatedId); return; }
 
         const flagSnap = await db.ref('visa_flag_settings').once('value');
         const flagSettings = flagSnap.val() || {};
@@ -164,6 +173,7 @@ async function handleFlagChange(customerKey, cust, flagKey) {
         else messageText = buildDefaultFlagMessage(cust, commission, flagKey);
 
         const result = await sendWhatsAppMessage(commission.whatsappNumber, messageText);
+
         await db.ref('visa_notifications').push({
             type: 'flag',
             flagKey: flagKey,
