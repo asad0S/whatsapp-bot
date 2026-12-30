@@ -11,6 +11,11 @@ function initFirebase() {
             databaseURL: "https://manage-wifi-default-rtdb.firebaseio.com"
         });
         console.log('✅ Firebase Admin initialized');
+        // تست اتصال به Firebase
+        const testRef = admin.database().ref('.info/connected');
+        testRef.on('value', (snap) => {
+            console.log('🔌 Firebase connected:', snap.val());
+        });
     } catch (error) {
         console.error('❌ خطا در اتصال به Firebase:', error.message);
         throw error;
@@ -120,7 +125,7 @@ async function handleStatusChange(customerKey, newCust, oldCust) {
         if (cfg && cfg.message && cfg.message.trim() !== '') messageText = buildMessageFromTemplate(cfg.message, newCust, commission);
         else messageText = buildDefaultStatusMessage(newCust, commission);
 
-        // ارسال WhatsApp (اختیاری — چون منصرف شدی، ولی کد هست)
+        // ارسال WhatsApp (اختیاری)
         const result = await sendWhatsAppMessage(commission.whatsappNumber, messageText);
 
         // ذخیره در visa_notifications
