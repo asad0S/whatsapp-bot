@@ -11,7 +11,6 @@ function initFirebase() {
             databaseURL: "https://manage-wifi-default-rtdb.firebaseio.com"
         });
         console.log('✅ Firebase Admin initialized');
-        // تست اتصال به Firebase
         const testRef = admin.database().ref('.info/connected');
         testRef.on('value', (snap) => {
             console.log('🔌 Firebase connected:', snap.val());
@@ -41,8 +40,24 @@ function startListening() {
             return;
         }
 
-        // لاگ دیباگ
         console.log('📊 تغییر در visa_customers | کل:', Object.keys(currentCustomers).length, '| قبلی:', Object.keys(previousCustomers).length);
+
+        // ===== لاگ دیباگ دقیق =====
+        for (const key of Object.keys(currentCustomers)) {
+            const newCust = currentCustomers[key];
+            const oldCust = previousCustomers[key];
+            if (!oldCust) continue;
+            const changes = [];
+            if (newCust.status !== oldCust.status) changes.push('status: ' + oldCust.status + ' → ' + newCust.status);
+            if (newCust.relatedId !== oldCust.relatedId) changes.push('relatedId: ' + oldCust.relatedId + ' → ' + newCust.relatedId);
+            if (newCust.hasCard !== oldCust.hasCard) changes.push('hasCard: ' + oldCust.hasCard + ' → ' + newCust.hasCard);
+            if (newCust.hasProblem !== oldCust.hasProblem) changes.push('hasProblem: ' + oldCust.hasProblem + ' → ' + newCust.hasProblem);
+            if (newCust.cardCanceled !== oldCust.cardCanceled) changes.push('cardCanceled: ' + oldCust.cardCanceled + ' → ' + newCust.cardCanceled);
+            if (changes.length > 0) {
+                console.log('🔍 تغییرات مشتری', key, ':', changes.join(' | '));
+            }
+        }
+        // ========================
 
         for (const key of Object.keys(currentCustomers)) {
             const newCust = currentCustomers[key];
@@ -90,7 +105,6 @@ function startListening() {
         });
         console.log('📨 نتیجه ارسال گروهی:', result.success ? '✅' : '❌', result.error || '');
 
-        // ارسال FCM Push
         try {
             const commSnap = await db.ref(`visa_commissions/${item.commissionId}`).once('value');
             const comm = commSnap.val();
@@ -125,10 +139,8 @@ async function handleStatusChange(customerKey, newCust, oldCust) {
         if (cfg && cfg.message && cfg.message.trim() !== '') messageText = buildMessageFromTemplate(cfg.message, newCust, commission);
         else messageText = buildDefaultStatusMessage(newCust, commission);
 
-        // ارسال WhatsApp (اختیاری)
         const result = await sendWhatsAppMessage(commission.whatsappNumber, messageText);
 
-        // ذخیره در visa_notifications
         await db.ref('visa_notifications').push({
             type: 'status',
             customerId: customerKey,
@@ -146,7 +158,6 @@ async function handleStatusChange(customerKey, newCust, oldCust) {
         });
         console.log('📨 پیام وضعیت:', result.success ? '✅' : '❌', result.error || '');
 
-        // ارسال FCM Push
         try {
             if (commission.fcmToken) {
                 const title = '🔄 تغییر وضعیت';
@@ -195,7 +206,6 @@ async function handleFlagChange(customerKey, cust, flagKey) {
         });
         console.log('📨 پیام flag:', result.success ? '✅' : '❌', result.error || '');
 
-        // ارسال FCM Push
         try {
             if (commission.fcmToken) {
                 const title = '🚩 اعلان کارت کارگری';
